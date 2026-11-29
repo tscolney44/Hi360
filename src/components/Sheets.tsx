@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { albumKeyOf, artistLine, primaryArtistKey } from '../data/catalog';
 import { albumPath, artistPath, navigate } from '../lib/router';
 import { useIndex } from '../state/catalog';
-import { downloadTrack, removeDownload, useDownloads } from '../state/downloads';
 import { addToPlaylist, createPlaylist, toggleFavorite, useLibrary } from '../state/library';
-import { addToQueue, playNext } from '../state/player';
+import { addToQueue, convertCurrent, playNext, setCurrentQuality, usePlayer } from '../state/player';
+import { QUALITY_DETAIL, QUALITY_ORDER, canPlayQuality } from '../audio/quality';
+import type { QualityPref } from '../types';
 import { closeSheet, toast, uiStore } from '../state/ui';
 import { useStore } from '../lib/store';
 import { Cover } from './Cover';
@@ -21,11 +22,17 @@ function SheetShell({ children, onClose }: { children: React.ReactNode; onClose:
   );
 }
 
-function Action({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
+function Action({
+  icon, label, sub, onClick, disabled, selected,
+}: { icon?: IconName; label: string; sub?: string; onClick: () => void; disabled?: boolean; selected?: boolean }) {
   return (
-    <button type="button" className="action" onClick={onClick}>
-      <Icon name={icon} size={22} />
-      <span>{label}</span>
+    <button type="button" className={`action ${selected ? 'sel' : ''}`} onClick={onClick} disabled={disabled}>
+      {icon ? <Icon name={icon} size={22} /> : <span className="action-gap" />}
+      <span className="action-text">
+        {label}
+        {sub && <small>{sub}</small>}
+      </span>
+      {selected && <Icon name="check" size={20} />}
     </button>
   );
 }
@@ -33,7 +40,8 @@ function Action({ icon, label, onClick }: { icon: IconName; label: string; onCli
 function TrackMenu({ id }: { id: string }) {
   const index = useIndex();
   const fav = useLibrary((s) => s.favorites.includes(id));
-  const downloaded = useDownloads((s) => !!s.items[id]);
+  const isCurrent = usePlayer((s) => s.currentId === id);
+  const mode = usePlayer((s) => s.mode);
   const track = index?.trackById.get(id);
   if (!track || !index) return null;
   const close = closeSheet;
@@ -55,13 +63,58 @@ function TrackMenu({ id }: { id: string }) {
         onClick={() => { toast(toggleFavorite(id) ? 'Added to favorites' : 'Removed from favorites'); close(); }}
       />
       <Action icon="playlistAdd" label="Add to playlist" onClick={() => uiStore.set({ sheet: { kind: 'playlist-pick', id } })} />
-      {downloaded ? (
-        <Action icon="trash" label="Remove download" onClick={() => { void removeDownload(id); close(); }} />
-      ) : (
-        <Action icon="download" label="Download for offline" onClick={() => { void downloadTrack(track); close(); }} />
+      {isCurrent && mode === 'audio' && (
+        <Action icon="settings" label="Change audio quality" onClick={() => uiStore.set({ sheet: { kind: 'quality' } })} />
+      )}
+      {isCurrent && (
+        <Action
+          icon="video"
+          label={mode === 'video' ? 'Convert to Audio' : 'Convert to Video'}
+          sub={mode === 'audio' && !track.videoUrl ? 'No music video for this song' : undefined}
+          disabled={mode === 'audio' && !track.videoUrl}
+          onClick={() => { convertCurrent(); close(); }}
+        />
       )}
       <Action icon="library" label="Go to album" onClick={() => { close(); navigate(albumPath(albumKey)); }} />
       <Action icon="note" label="Go to artist" onClick={() => { close(); navigate(artistPath(primaryArtistKey(track))); }} />
+    </SheetShell>
+  );
+}
+
+function QualitySheet() {
+  const index = useIndex();
+  const id = usePlayer((s) => s.currentId);
+  const playing = usePlayer((s) => s.quality);
+  const manual = usePlayer((s) => s.manualQuality);
+  const track = id ? index?.trackById.get(id) : null;
+  if (!track) return null;
+  const pick = (pref: QualityPref) => { setCurrentQuality(pref); closeSheet(); };
+  return (
+    <SheetShell onClose={closeSheet}>
+      <h3 className="sheet-title">Audio quality</h3>
+      <p className="muted small sheet-note">For “{track.title}” only. The next song uses your Settings again.</p>
+      <Action
+        label="Auto"
+        sub="Follows your Settings"
+        selected={!manual}
+        onClick={() => pick('auto')}
+      />
+      {[...QUALITY_ORDER].reverse().map((q) => {
+        const has = !!track[q];
+        const supported = canPlayQuality(q);
+        const sub = !has ? 'Not available for this song' : !supported ? 'Not supported by this browser' : QUALITY_DETAIL[q].sub;
+        return (
+          <Action
+            key={q}
+            label={QUALITY_DETAIL[q].title}
+            sub={sub}
+            disabled={!has || !supported}
+            selected={manual ? manual === q : false}
+            onClick={() => pick(q)}
+          />
+        );
+      })}
+      {playing && <p className="muted small sheet-note">Now playing: {QUALITY_DETAIL[playing].sub}</p>}
     </SheetShell>
   );
 }
@@ -117,6 +170,7 @@ export function SheetHost() {
   const sheet = useStore(uiStore, (s) => s.sheet);
   if (!sheet) return null;
   if (sheet.kind === 'track') return <TrackMenu id={sheet.id} />;
+  if (sheet.kind === 'quality') return <QualitySheet />;
   if (sheet.kind === 'playlist-pick') return <PlaylistPicker id={sheet.id} />;
   return <NewPlaylist pendingTrackId={sheet.pendingTrackId} />;
 }

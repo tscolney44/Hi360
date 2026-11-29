@@ -2,15 +2,12 @@ import { useMemo, useState } from 'react';
 import { Carousel, Empty, ScreenHeader, Section } from '../components/common';
 import { AlbumCard } from '../components/Cards';
 import { Cover } from '../components/Cover';
-import { Icon } from '../components/Icon';
 import { TrackRow } from '../components/TrackRow';
 import { topSongs } from '../data/catalog';
 import { formatTotal, plural } from '../lib/format';
 import { artistPath, goBack, segments } from '../lib/router';
 import { useIndex } from '../state/catalog';
-import { downloadTrack, useDownloads } from '../state/downloads';
 import { useLibrary } from '../state/library';
-import { toast } from '../state/ui';
 import type { Track } from '../types';
 import { PlayButtons, TrackList } from './lists';
 
@@ -18,13 +15,11 @@ export function AlbumScreen({ route }: { route: string }) {
   const index = useIndex();
   const key = segments(route)[1] ?? '';
   const album = index?.albumByKey.get(key);
-  const downloads = useDownloads((s) => s.items);
   if (!index) return null;
   if (!album) return <><ScreenHeader onBack={goBack} /><Empty title="Album not found" /></>;
   const tracks = album.trackIds.map((id) => index.trackById.get(id)!).filter(Boolean);
   const kind = album.kind === 'album' ? 'Album' : album.kind === 'ep' ? 'EP' : 'Single';
   const label = `Playing from ${album.title}`;
-  const missing = tracks.filter((t) => !downloads[t.id]);
   const multiDisc = new Set(tracks.map((t) => t.discNo ?? 1)).size > 1;
   return (
     <>
@@ -46,17 +41,6 @@ export function AlbumScreen({ route }: { route: string }) {
           </div>
         ))}
       </div>
-      <button
-        type="button"
-        className="btn ghost wide"
-        disabled={!missing.length}
-        onClick={() => {
-          toast(`Downloading ${plural(missing.length, 'song')}`);
-          missing.reduce((p, t) => p.then(() => downloadTrack(t)), Promise.resolve());
-        }}
-      >
-        <Icon name="download" size={20} /> {missing.length ? 'Download album' : 'Album downloaded'}
-      </button>
     </>
   );
 }

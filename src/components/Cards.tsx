@@ -2,13 +2,29 @@ import { artistPath, albumPath, genrePath } from '../lib/router';
 import { hashHue, plural } from '../lib/format';
 import { coverUrl } from '../lib/covers';
 import type { Album, Artist, Genre } from '../types';
+import { playList } from '../state/player';
 import { Cover } from './Cover';
+import { Icon } from './Icon';
 
 export function AlbumCard({ album }: { album: Album }) {
   const kind = album.kind === 'album' ? 'Album' : album.kind === 'ep' ? 'EP' : 'Single';
   return (
     <a className="card" href={'#' + albumPath(album.key)}>
-      <Cover url={album.coverUrl} thumb={album.coverThumbUrl} size={400} seed={album.title} alt={album.title} />
+      <div className="card-art">
+        <Cover url={album.coverUrl} thumb={album.coverThumbUrl} size={400} seed={album.title} alt={album.title} />
+        <span
+          className="card-play"
+          role="button"
+          aria-label={`Play ${album.title}`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            playList(album.trackIds, 0, { label: `Playing from ${album.title}`, shuffle: false });
+          }}
+        >
+          <Icon name="play" size={24} />
+        </span>
+      </div>
       <div className="card-title">{album.title}</div>
       <div className="card-sub">
         {kind}

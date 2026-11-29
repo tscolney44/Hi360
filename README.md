@@ -32,7 +32,7 @@ src/
   state/               catalog, player, library (favorites, playlists), downloads, settings
   audio/               AudioEngine interface, web engine (HTML audio + equalizer), quality picker
   lyrics/              LRCLIB client, LRC parser, on-device cache
-  components/          Now Playing, mini player, nav, rows, cards, action sheets
+  components/          Now Playing, player bar, sidebar, mini player, nav, rows, cards, action sheets
   screens/             Home, Explore, Search, Library, Album, Artist, Settings, Equalizer
 ```
 
@@ -45,7 +45,19 @@ Key ideas:
 - **`AudioEngine` interface.** The web player implements it today. Phase 2 adds a native
   Android implementation (bit-perfect, USB DAC, background playback) without touching the UI.
 - **Quality picker.** Auto = FLAC 16-bit on Wi-Fi, AAC 256 on mobile data. If a file fails
-  or the browser can't play it, the player falls back to the next quality.
+  or the browser can't play it, the player falls back to the next quality. Tapping the quality
+  label in Now Playing (or "Change audio quality" in the ⋯ menu) lets you pick the quality of the
+  current song by hand; the next song goes back to the Settings choice.
+- **Video / audio.** The ⋯ menu of the playing song has "Convert to Video" / "Convert to Audio".
+  It is disabled when the song has no Video URL in the sheet.
+- **Desktop layout** (window 900 px wide or more, which includes landscape tablets): sidebar,
+  player bar at the bottom, two-column Now Playing (artwork left, lyrics / queue right), keyboard
+  shortcuts (listed in Settings), right-click on a song for its menu, hover play buttons and
+  carousel arrows. Narrower screens keep the phone layout with the bottom dock.
+- **PWA.** `public/manifest.webmanifest` + `public/sw.js` make the site installable and keep the
+  app shell available offline (audio, covers and the catalog API always use the network).
+  Settings shows an Install button when the browser offers it. `vercel.json` stops the service
+  worker and manifest from being cached by Vercel's CDN.
 - **Lyrics** come from LRCLIB, one request at a time, cached on the device (including
   "not found" for 7 days), and preloaded for the current and next songs.
 - **Covers:** `src/lib/covers.ts` is the single place that decides image sizes. Replace it
@@ -60,5 +72,7 @@ FLAC 24-bit URL, Video URL, Date Added. Optional extras (no script change needed
 
 ## Not in the web app (by design)
 
-Bit-perfect/USB DAC output, FLAC downloads, local device music (Android app, phase 2/3);
+Offline downloads and the Downloads folder, local device music, bit-perfect / USB DAC output
+(all Android app only: the files live in the app's protected folder, which a website cannot read);
 crossfade, skip silence and spatial audio (later phases); sync of favorites across devices.
+Older web versions stored downloaded songs in the browser; the app clears them on first start.

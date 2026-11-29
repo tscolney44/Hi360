@@ -2,7 +2,6 @@ import { artistLine } from '../data/catalog';
 import { formatTime } from '../lib/format';
 import { playList, usePlayer } from '../state/player';
 import { openTrackMenu } from '../state/ui';
-import { useDownloads, useProgress } from '../state/downloads';
 import type { Track } from '../types';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
@@ -20,12 +19,14 @@ interface Props {
 export function TrackRow({ track, list, listIndex, label, number, showCover = true, showAlbum }: Props) {
   const active = usePlayer((s) => s.currentId === track.id);
   const playing = usePlayer((s) => s.playing);
-  const downloaded = useDownloads((s) => !!s.items[track.id]);
-  const progress = useProgress(track.id);
   const sub = showAlbum && track.album ? `${artistLine(track)} · ${track.album}` : artistLine(track);
 
   return (
     <div className={`row ${active ? 'active' : ''}`} onClick={() => playList(list ?? [track.id], listIndex ?? 0, { label, shuffle: false })} role="button" tabIndex={0}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openTrackMenu(track.id);
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') playList(list ?? [track.id], listIndex ?? 0, { label, shuffle: false });
       }}
@@ -47,8 +48,6 @@ export function TrackRow({ track, list, listIndex, label, number, showCover = tr
       <div className="row-main">
         <div className="row-title">{track.title}</div>
         <div className="row-sub">
-          {downloaded && <Icon name="check" size={13} className="dl-ok" />}
-          {progress != null && <span className="dl-pct">{Math.round(progress * 100)}% · </span>}
           {sub}
         </div>
       </div>

@@ -3,12 +3,10 @@ import type { AudioSource } from '../audio/engine';
 import { canPlayQuality, getNet, pickQuality, QUALITY_LABEL } from '../audio/quality';
 import { artistLine } from '../data/catalog';
 import { coverUrl } from '../lib/covers';
-import { dbGet } from '../lib/db';
 import { createStore, useStore } from '../lib/store';
 import { loadLyrics, prefetchLyrics } from '../lyrics/cache';
-import type { Quality, Track } from '../types';
+import type { Quality, QualityPref, Track } from '../types';
 import { catalogStore } from './catalog';
-import { downloadsStore, type DownloadRecord } from './downloads';
 import { addHistory, addListened, bumpPlay } from './library';
 import { settingsStore } from './settings';
 import { toast } from './ui';
@@ -26,7 +24,8 @@ export interface PlayerState {
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
   quality: Quality | null;
-  qualitySource: 'stream' | 'download' | null;
+  qualitySource: 'stream' | null;
+  manualQuality: Quality | null;
   mode: 'audio' | 'video';
   videoStart: number;
   error: string | null;
@@ -47,6 +46,7 @@ export const playerStore = createStore<PlayerState>({
   repeat: 'off',
   quality: null,
   qualitySource: null,
+  manualQuality: null,
   mode: 'audio',
   videoStart: 0,
   error: null,
@@ -56,7 +56,7 @@ const P = playerStore;
 export const usePlayer = <S,>(sel: (s: PlayerState) => S): S => useStore(playerStore, sel);
 
 const SESSION_KEY = 'hi360.session.v1';
-let loadToken = 0;
+let manual: { id: string; quality: Quality } | null = null;
 let loadedId: string | null = null;
 let currentQuality: Quality | null = null;
 let tried: Quality[] = [];
@@ -86,56 +86,43 @@ function shuffled<T>(list: T[]): T[] {
 
 // ---------------------------------------------------------------- loading
 
-async function loadCurrent(autoplay: boolean, startAt = 0, exclude: Quality[] = []) {
+function loadCurrent(autoplay: boolean, startAt = 0, exclude: Quality[] = [], quiet = false) {
   const idx = getIndex();
   const id = P.get().currentId;
   if (!idx || !id) return;
   const track = idx.trackById.get(id);
   if (!track) return;
-  const token = ++loadToken;
   tried = exclude.slice();
-
-  let source: AudioSource | null = null;
-  let quality: Quality | null = null;
-  let from: 'stream' | 'download' = 'stream';
-
-  if (exclude.length === 0 && downloadsStore.get().items[id]) {
-    const rec = await dbGet<DownloadRecord>('downloads', id);
-    if (token !== loadToken) return;
-    if (rec?.blob) {
-      source = { kind: 'blob', blob: rec.blob };
-      quality = rec.quality;
-      from = 'download';
-    }
-  }
-  if (!source) {
-    const net = getNet();
-    const st = settingsStore.get();
-    const pref = net.cellular ? st.cellularQuality : st.wifiQuality;
-    const choice = pickQuality(track, pref, net, canPlayQuality, exclude) ?? pickQuality(track, pref, net, () => true, exclude);
-    if (!choice) {
-      P.set({ error: 'No playable file for this track', playing: false, buffering: false });
-      return;
-    }
-    source = { kind: 'url', url: choice.url };
-    quality = choice.quality;
+  if (manual && manual.id !== id) {
+    manual = null;
+    P.set({ manualQuality: null });
   }
 
-  currentQuality = quality;
+  const net = getNet();
+  const st = settingsStore.get();
+  const pref: QualityPref = manual ? manual.quality : net.cellular ? st.cellularQuality : st.wifiQuality;
+  const choice = pickQuality(track, pref, net, canPlayQuality, exclude) ?? pickQuality(track, pref, net, () => true, exclude);
+  if (!choice) {
+    P.set({ error: 'No playable file for this track', playing: false, buffering: false });
+    return;
+  }
+
+  currentQuality = choice.quality;
   loadedId = id;
-  counted = false;
-  accum = 0;
-  trackListened = 0;
+  if (!quiet) {
+    counted = false;
+    accum = 0;
+    trackListened = 0;
+  }
   lastTick = startAt;
-  P.set({ quality, qualitySource: from, error: null, time: startAt, duration: track.durationSec ?? 0, buffering: autoplay });
+  P.set({ quality: choice.quality, qualitySource: 'stream', error: null, time: startAt, duration: track.durationSec ?? 0, buffering: autoplay });
   engine.setVolume(P.get().muted ? 0 : P.get().volume);
-  engine.load(source, { startAt, autoplay });
+  engine.load({ kind: 'url', url: choice.url }, { startAt, autoplay });
   syncMediaSession(track);
-  if (exclude.length === 0) {
+  if (exclude.length === 0 && !quiet) {
     addHistory(id);
     if (settingsStore.get().prefetchLyrics) {
-      const ahead = upcoming(2).map((t) => t);
-      prefetchLyrics([track, ...ahead]);
+      prefetchLyrics([track, ...upcoming(2)]);
     }
   }
 }
@@ -233,7 +220,7 @@ function onEnded() {
 function onEngineError(message: string) {
   const s = P.get();
   const track = currentTrack();
-  if (!track || s.qualitySource === 'download') {
+  if (!track) {
     P.set({ error: message, playing: false, buffering: false });
     return;
   }
@@ -242,7 +229,7 @@ function onEngineError(message: string) {
   const alt = pickQuality(track, 'auto', net, () => true, exclude);
   if (alt) {
     toast(`Switching to ${QUALITY_LABEL[alt.quality]}`);
-    void loadCurrent(true, engine.getTime(), exclude);
+    loadCurrent(true, engine.getTime(), exclude);
   } else {
     P.set({ error: message, playing: false, buffering: false });
   }
@@ -276,7 +263,7 @@ export function playList(ids: string[], start = 0, opts: { shuffle?: boolean; la
     mode: P.get().mode === 'video' && track?.videoUrl ? 'video' : 'audio',
   });
   if (P.get().mode === 'video') P.set({ videoStart: 0, playing: false });
-  else void loadCurrent(true);
+  else loadCurrent(true);
 }
 
 export function playOne(id: string, label?: string) {
@@ -291,7 +278,7 @@ function goTo(i: number, autoplay = true) {
   const t = idx.trackById.get(id);
   const keepVideo = s.mode === 'video' && !!t?.videoUrl;
   P.set({ index: i, currentId: id, mode: keepVideo ? 'video' : 'audio', videoStart: 0 });
-  if (!keepVideo) void loadCurrent(autoplay);
+  if (!keepVideo) loadCurrent(autoplay);
   else syncMediaSession(t!);
 }
 
@@ -331,7 +318,7 @@ export function seek(sec: number) {
 export function play() {
   const s = P.get();
   if (!s.currentId || s.mode !== 'audio') return;
-  if (loadedId !== s.currentId || !engine.isLoaded()) void loadCurrent(true, s.time);
+  if (loadedId !== s.currentId || !engine.isLoaded()) loadCurrent(true, s.time);
   else void engine.play();
 }
 
@@ -402,6 +389,33 @@ export function clearError() {
   P.set({ error: null });
 }
 
+export function seekBy(delta: number) {
+  const s = P.get();
+  const max = s.duration > 0 ? s.duration : Number.MAX_SAFE_INTEGER;
+  seek(Math.max(0, Math.min(max, s.time + delta)));
+}
+
+export function adjustVolume(delta: number) {
+  setVolume(Math.max(0, Math.min(1, (P.get().muted ? 0 : P.get().volume) + delta)));
+}
+
+/** Manually picks the quality of the song that is playing now ('auto' goes back to the Settings choice). */
+export function setCurrentQuality(pref: QualityPref) {
+  const s = P.get();
+  const track = currentTrack();
+  if (!track || s.mode !== 'audio') return;
+  if (pref === 'auto') {
+    manual = null;
+  } else {
+    if (!track[pref]) return;
+    manual = { id: track.id, quality: pref };
+  }
+  P.set({ manualQuality: manual ? manual.quality : null });
+  const at = loadedId === track.id && engine.isLoaded() ? engine.getTime() : s.time;
+  loadCurrent(s.playing, at, [], true);
+  toast(pref === 'auto' ? 'Quality: Auto' : `Switching to ${QUALITY_LABEL[pref]}`);
+}
+
 // ---------------------------------------------------------------- video mode
 
 export function enterVideo() {
@@ -412,6 +426,20 @@ export function enterVideo() {
   P.set({ mode: 'video', videoStart: time, playing: false, buffering: false });
 }
 
+/** Switches the current song between audio and its music video (the 3-dot menu action). */
+export function convertCurrent() {
+  const s = P.get();
+  const t = currentTrack();
+  if (!t) return;
+  if (s.mode === 'audio') {
+    if (t.videoUrl) enterVideo();
+    return;
+  }
+  const v = document.querySelector<HTMLVideoElement>('.video-box video');
+  exitVideo(v?.currentTime ?? s.videoStart, !!v && !v.paused);
+  v?.pause();
+}
+
 export function exitVideo(time: number, resume: boolean) {
   P.set({ mode: 'audio', time });
   if (loadedId === P.get().currentId && engine.isLoaded()) {
@@ -419,7 +447,7 @@ export function exitVideo(time: number, resume: boolean) {
     lastTick = time;
     if (resume) void engine.play();
   } else {
-    void loadCurrent(resume, time);
+    loadCurrent(resume, time);
   }
 }
 

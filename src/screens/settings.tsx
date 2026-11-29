@@ -6,11 +6,12 @@ import { Empty, ScreenHeader, Section } from '../components/common';
 import { Icon } from '../components/Icon';
 import { APP_VERSION } from '../config';
 import { formatBytes } from '../lib/format';
+import { SHORTCUTS } from '../lib/keys';
+import { promptInstall, usePwa } from '../lib/pwa';
 import { goBack, segments } from '../lib/router';
 import { useStore } from '../lib/store';
 import { clearLyricsCache } from '../lyrics/cache';
 import { catalogStore, resetCatalogCache, syncCatalog } from '../state/catalog';
-import { clearDownloads, downloadsTotalBytes, useDownloads } from '../state/downloads';
 import { exportLibrary, importLibrary } from '../state/library';
 import { settingsStore, useSettings } from '../state/settings';
 import { toast } from '../state/ui';
@@ -48,7 +49,7 @@ const QUALITY_OPTIONS: { value: QualityPref; label: string }[] = [
 
 export function SettingsScreen() {
   const s = useSettings((x) => x);
-  const dlCount = useDownloads((x) => Object.keys(x.items).length);
+  const pwa = usePwa((x) => x);
   const cat = useStore(catalogStore, (x) => x);
   const [usage, setUsage] = useState<string>('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -57,7 +58,7 @@ export function SettingsScreen() {
     navigator.storage?.estimate?.().then((e) => {
       if (e.usage != null) setUsage(`${formatBytes(e.usage)}${e.quota ? ` of ${formatBytes(e.quota)}` : ''}`);
     }).catch(() => undefined);
-  }, [dlCount]);
+  }, []);
 
   const exportData = () => {
     const blob = new Blob([exportLibrary()], { type: 'application/json' });
@@ -70,24 +71,23 @@ export function SettingsScreen() {
   };
 
   return (
-    <>
+    <div className="narrow">
       <ScreenHeader title="Settings" onBack={goBack} />
 
       <Section title="Audio quality">
         <div className="group">
-          <SettingRow title="On Wi-Fi" hint="Auto = lossless FLAC 16-bit">
+          <SettingRow title="Wi-Fi & wired" hint="Auto = lossless FLAC 16-bit">
             <select value={s.wifiQuality} onChange={(e) => settingsStore.set({ wifiQuality: e.target.value as QualityPref })}>
               {QUALITY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </SettingRow>
-          <SettingRow title="On mobile data" hint="Auto = AAC 256 kbps">
+          <SettingRow title="Mobile data" hint="Auto = AAC 256 kbps. Used when your browser reports a cellular connection">
             <select value={s.cellularQuality} onChange={(e) => settingsStore.set({ cellularQuality: e.target.value as QualityPref })}>
               {QUALITY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </SettingRow>
-          <SettingRow title="Bit-perfect & USB DAC output" hint="Available in the Hi360 Android app" />
         </div>
-        <p className="muted small">Browsers resample audio, so the web player can’t be bit-perfect. If a file can’t play, Hi360 falls back to the next best quality.</p>
+        <p className="muted small">You can also change the quality of the song that is playing: tap the quality label in the player. If a file can’t play in your browser, Hi360 falls back to the next best quality.</p>
       </Section>
 
       <Section title="Playback">
@@ -101,17 +101,18 @@ export function SettingsScreen() {
         </div>
       </Section>
 
-      <Section title="Downloads">
-        <div className="group">
-          <SettingRow title="Download quality" hint="Web downloads are small AAC/Ogg files">
-            <select value={s.downloadQuality} onChange={(e) => settingsStore.set({ downloadQuality: e.target.value as 'aac96' | 'aac256' })}>
-              <option value="aac96">{QUALITY_LABEL.aac96}</option>
-              <option value="aac256">{QUALITY_LABEL.aac256}</option>
-            </select>
-          </SettingRow>
-          <SettingRow title="Downloaded songs" href="#/downloads"><span className="setting-value">{dlCount}</span></SettingRow>
-        </div>
-      </Section>
+      {!pwa.installed && (
+        <Section title="Install app">
+          <div className="group">
+            <SettingRow
+              title="Install Hi360"
+              hint={pwa.canInstall ? 'Open Hi360 in its own window, like an app' : 'Use “Install app” or “Add to Home screen” in your browser menu'}
+            >
+              {pwa.canInstall && <button type="button" className="link-btn" onClick={() => void promptInstall()}>Install</button>}
+            </SettingRow>
+          </div>
+        </Section>
+      )}
 
       <Section title="Appearance">
         <div className="group">
@@ -124,9 +125,6 @@ export function SettingsScreen() {
       <Section title="Storage">
         <div className="group">
           <SettingRow title="Used by Hi360" hint={usage || 'Calculating…'} />
-          <SettingRow title="Downloads" hint={formatBytes(downloadsTotalBytes())}>
-            <button type="button" className="link-btn danger" onClick={() => { void clearDownloads(); toast('Downloads removed'); }}>Remove all</button>
-          </SettingRow>
           <SettingRow title="Lyrics cache">
             <button type="button" className="link-btn danger" onClick={() => { void clearLyricsCache(); toast('Lyrics cache cleared'); }}>Clear</button>
           </SettingRow>
@@ -171,12 +169,22 @@ export function SettingsScreen() {
         </div>
       </Section>
 
+      <div className="desktop-only">
+        <Section title="Keyboard shortcuts">
+          <div className="group">
+            {SHORTCUTS.map(([k, d]) => (
+              <SettingRow key={k} title={d}><kbd>{k}</kbd></SettingRow>
+            ))}
+          </div>
+        </Section>
+      </div>
+
       <Section title="About">
         <div className="group">
           <SettingRow title="Hi360 web" hint={`Version ${APP_VERSION} · ${engine.kind} player`} />
         </div>
       </Section>
-    </>
+    </div>
   );
 }
 
@@ -187,7 +195,7 @@ export function EqualizerScreen() {
     return <><ScreenHeader title="Equalizer" onBack={goBack} /><Empty title="Not available" /></>;
   }
   return (
-    <>
+    <div className="narrow">
       <ScreenHeader title="Equalizer" onBack={goBack} right={<Toggle on={s.eqEnabled} label="Equalizer" onChange={(v) => settingsStore.set({ eqEnabled: v })} />} />
       <p className="muted small">Shapes the sound inside Hi360 before it reaches your device. It needs the music host to allow browser access; if a song can’t use it, it plays unchanged.</p>
       <div className={`chips ${s.eqEnabled ? '' : 'dim'}`}>
@@ -217,7 +225,7 @@ export function EqualizerScreen() {
         ))}
       </div>
       <button type="button" className="btn ghost wide" onClick={() => set(EQ_PRESETS.Flat, 'Flat')}>Reset to flat</button>
-    </>
+    </div>
   );
 }
 

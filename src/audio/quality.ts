@@ -14,6 +14,12 @@ export const QUALITY_SHORT: Record<Quality, string> = {
   flac16: 'FLAC 16-bit',
   flac24: 'FLAC 24-bit',
 };
+export const QUALITY_DETAIL: Record<Quality, { title: string; sub: string }> = {
+  aac96: { title: 'Low', sub: 'AAC 96 kbps · saves data' },
+  aac256: { title: 'High', sub: 'AAC 256 kbps' },
+  flac16: { title: 'Lossless', sub: 'FLAC 16-bit / 44.1 kHz (CD quality)' },
+  flac24: { title: 'Hi-Res Lossless', sub: 'FLAC 24-bit, up to 192 kHz' },
+};
 export const isLossless = (q: Quality | null): boolean => q === 'flac16' || q === 'flac24';
 
 export interface NetInfo {

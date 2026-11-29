@@ -6,7 +6,7 @@ import { useIndex } from '../state/catalog';
 import { Cover } from './Cover';
 import { Icon, type IconName } from './Icon';
 
-const TABS: { path: string; label: string; icon: IconName }[] = [
+export const TABS: { path: string; label: string; icon: IconName }[] = [
   { path: '/', label: 'Home', icon: 'home' },
   { path: '/explore', label: 'Explore', icon: 'explore' },
   { path: '/library', label: 'Library', icon: 'library' },

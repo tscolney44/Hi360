@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { slug } from '../data/catalog';
 import { artistPath, navigate } from '../lib/router';
 import { Icon, type IconName } from './Icon';
@@ -46,7 +46,15 @@ export function Section({ title, action, children }: { title: string; action?: R
 }
 
 export function Carousel({ children }: { children: ReactNode }) {
-  return <div className="carousel">{children}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  const by = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: 'smooth' });
+  return (
+    <div className="carousel-wrap">
+      <button type="button" className="car-arrow left" aria-label="Scroll left" onClick={() => by(-1)}><Icon name="chevronRight" size={22} /></button>
+      <div className="carousel" ref={ref}>{children}</div>
+      <button type="button" className="car-arrow right" aria-label="Scroll right" onClick={() => by(1)}><Icon name="chevronRight" size={22} /></button>
+    </div>
+  );
 }
 
 export function ScreenHeader({ title, onBack, right }: { title?: string; onBack?: () => void; right?: ReactNode }) {

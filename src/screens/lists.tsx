@@ -4,10 +4,9 @@ import { AlbumCard, ArtistCard, FeatureCard, GenreCard } from '../components/Car
 import { Icon } from '../components/Icon';
 import { TrackRow } from '../components/TrackRow';
 import { search } from '../data/catalog';
-import { formatBytes, formatTotal, plural } from '../lib/format';
+import { formatTotal, plural } from '../lib/format';
 import { goBack, navigate, playlistPath, segments } from '../lib/router';
 import { useIndex } from '../state/catalog';
-import { removeDownload, useDownloads } from '../state/downloads';
 import { clearSearches, deletePlaylist, pushSearch, renamePlaylist, useLibrary } from '../state/library';
 import { playList } from '../state/player';
 import { uiStore } from '../state/ui';
@@ -212,7 +211,6 @@ export function SearchScreen() {
 export function LibraryScreen() {
   const index = useIndex();
   const favCount = useLibrary((s) => s.favorites.length);
-  const dlCount = useDownloads((s) => Object.keys(s.items).length);
   const listened = useLibrary((s) => s.listenedSec);
   const plays = useLibrary((s) => s.plays);
   const playlists = useLibrary((s) => s.playlists);
@@ -228,8 +226,6 @@ export function LibraryScreen() {
         <div className="stats-foot">{plural(totalPlays, 'play')} · {plural(index.tracks.length, 'song')} in the catalog</div>
       </div>
       <a className="shortcut" href="#/favorites"><Icon name="heart" size={22} /><span>Favorites</span><small>{favCount}</small><Icon name="chevronRight" size={20} /></a>
-      <a className="shortcut" href="#/downloads"><Icon name="download" size={22} /><span>Downloads</span><small>{dlCount}</small><Icon name="chevronRight" size={20} /></a>
-      <div className="shortcut disabled"><Icon name="phone" size={22} /><span>Local music</span><small>Android app only</small></div>
       <Section title="Playlists">
         <div className="playlist-grid">
           <button type="button" className="playlist-new" onClick={() => uiStore.set({ sheet: { kind: 'new-playlist' } })}>
@@ -262,26 +258,6 @@ export function FavoritesScreen() {
           <TrackList tracks={tracks} label="Playing from Favorites" showAlbum />
         </>
       ) : <Empty title="No favorites yet" text="Tap the heart on a song to save it here. Favorites stay on this device." />}
-    </>
-  );
-}
-
-export function DownloadsScreen() {
-  const index = useIndex();
-  const items = useDownloads((s) => s.items);
-  const tracks = useMemo(() => (index ? Object.keys(items).map((id) => index.trackById.get(id)).filter((t): t is Track => !!t) : []), [index, items]);
-  const bytes = Object.values(items).reduce((n, d) => n + d.size, 0);
-  return (
-    <>
-      <ScreenHeader title="Downloads" onBack={goBack} />
-      {tracks.length ? (
-        <>
-          <p className="muted">{plural(tracks.length, 'song')} · {formatBytes(bytes)} · AAC/Ogg for offline on web</p>
-          <PlayButtons ids={tracks.map((t) => t.id)} label="Playing from Downloads" />
-          <TrackList tracks={tracks} label="Playing from Downloads" showAlbum />
-          <button type="button" className="btn ghost wide" onClick={() => tracks.forEach((t) => void removeDownload(t.id))}>Remove all downloads</button>
-        </>
-      ) : <Empty title="Nothing downloaded" text="Use the ⋯ menu on a song to download it for offline listening. Lossless downloads are available in the Android app." />}
     </>
   );
 }

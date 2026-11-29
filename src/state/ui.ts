@@ -3,6 +3,7 @@ import { createStore } from '../lib/store';
 export type Sheet =
   | null
   | { kind: 'track'; id: string }
+  | { kind: 'quality' }
   | { kind: 'playlist-pick'; id: string }
   | { kind: 'new-playlist'; pendingTrackId?: string };
 

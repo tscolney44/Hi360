@@ -1,116 +1,23 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { artistLine, primaryArtistKey, albumKeyOf } from '../data/catalog';
 import { coverUrl } from '../lib/covers';
-import { formatTime } from '../lib/format';
-import { albumPath, artistPath, navigate } from '../lib/router';
+import { useWide } from '../lib/layout';
+import { albumPath, artistPath } from '../lib/router';
 import { useStore } from '../lib/store';
-import { isLossless, QUALITY_LABEL } from '../audio/quality';
 import { activeLine, parseLrc, stripTimestamps } from '../lyrics/lrc';
 import { useLyrics } from '../lyrics/cache';
 import { useIndex } from '../state/catalog';
 import { toggleFavorite, useLibrary } from '../state/library';
 import {
-  clearError, currentTrack, cycleRepeat, enterVideo, exitVideo, jumpTo, next, pause, play, playerStore, prev,
-  removeFromQueue, seek, setVolume, toggle, toggleMute, toggleShuffle, usePlayer,
+  clearError, currentTrack, enterVideo, exitVideo, jumpTo, next, pause, play, playerStore,
+  removeFromQueue, seek, usePlayer,
 } from '../state/player';
 import { closeNowPlaying, openTrackMenu, toast, uiStore } from '../state/ui';
 import type { Track } from '../types';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
+import { Controls, QualityButton, SeekBar, Volume } from './PlayerControls';
 import { IconButton } from './common';
-
-function SeekBar() {
-  const time = usePlayer((s) => s.time);
-  const duration = usePlayer((s) => s.duration);
-  const [scrub, setScrub] = useState<number | null>(null);
-  const max = duration > 0 ? duration : 0;
-  const value = Math.min(scrub ?? time, max || 1);
-  const pct = max > 0 ? (value / max) * 100 : 0;
-  const commit = () => {
-    if (scrub != null) {
-      seek(scrub);
-      setScrub(null);
-    }
-  };
-  return (
-    <div className="seek">
-      <input
-        type="range"
-        min={0}
-        max={max || 1}
-        step={0.1}
-        value={value}
-        disabled={!max}
-        aria-label="Seek"
-        style={{ '--p': pct + '%' } as CSSProperties}
-        onChange={(e) => setScrub(parseFloat(e.target.value))}
-        onPointerUp={commit}
-        onKeyUp={commit}
-        onBlur={commit}
-      />
-      <div className="seek-times">
-        <span>{formatTime(value)}</span>
-        <span>-{formatTime(Math.max(0, max - value))}</span>
-      </div>
-    </div>
-  );
-}
-
-function Controls() {
-  const playing = usePlayer((s) => s.playing);
-  const buffering = usePlayer((s) => s.buffering);
-  const shuffle = usePlayer((s) => s.shuffle);
-  const repeat = usePlayer((s) => s.repeat);
-  return (
-    <div className="controls">
-      <IconButton name="shuffle" label="Shuffle" active={shuffle} onClick={toggleShuffle} size={24} />
-      <IconButton name="prev" label="Previous" onClick={prev} size={38} />
-      <button type="button" className="play-btn" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>
-        {buffering && !playing ? <span className="spin big" /> : <Icon name={playing ? 'pause' : 'play'} size={44} />}
-      </button>
-      <IconButton name="next" label="Next" onClick={() => next()} size={38} />
-      <IconButton name={repeat === 'one' ? 'repeatOne' : 'repeat'} label={`Repeat ${repeat}`} active={repeat !== 'off'} onClick={cycleRepeat} size={24} />
-    </div>
-  );
-}
-
-function Volume() {
-  const volume = usePlayer((s) => s.volume);
-  const muted = usePlayer((s) => s.muted);
-  const v = muted ? 0 : volume;
-  return (
-    <div className="volume">
-      <IconButton name={v === 0 ? 'mute' : 'volume'} label="Mute" onClick={toggleMute} size={20} />
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.01}
-        value={v}
-        aria-label="Volume"
-        style={{ '--p': v * 100 + '%' } as CSSProperties}
-        onChange={(e) => setVolume(parseFloat(e.target.value))}
-      />
-    </div>
-  );
-}
-
-function QualityBadge() {
-  const quality = usePlayer((s) => s.quality);
-  const source = usePlayer((s) => s.qualitySource);
-  const buffering = usePlayer((s) => s.buffering);
-  if (!quality) return <div className="quality-row" />;
-  return (
-    <div className="quality-row">
-      {isLossless(quality) && <img className="lossless-badge" src="./lossless.png" alt="Lossless" />}
-      <span className="quality-text">
-        {buffering && source === 'stream' ? 'Loading… ' : ''}
-        {QUALITY_LABEL[quality]}
-        {source === 'download' ? ' · Downloaded' : ''}
-      </span>
-    </div>
-  );
-}
 
 function SyncedLyrics({ synced }: { synced: string }) {
   const lines = useMemo(() => parseLrc(synced), [synced]);
@@ -214,8 +121,35 @@ function VideoPane({ track, videoRef }: { track: Track; videoRef: React.RefObjec
   );
 }
 
+function ErrorBanner({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <div className="np-error">
+      <span>{error}</span>
+      <button type="button" onClick={() => { clearError(); pause(); play(); }}>Retry</button>
+    </div>
+  );
+}
+
+function TrackHeading({ track, fav, circle }: { track: Track; fav: boolean; circle?: boolean }) {
+  return (
+    <div className="np-meta">
+      <div className="np-meta-text">
+        <div className="np-title">{track.title}</div>
+        <a className="np-artist" href={'#' + artistPath(primaryArtistKey(track))} onClick={closeNowPlaying}>{artistLine(track)}</a>
+        {track.album && (
+          <a className="np-album" href={'#' + albumPath(albumKeyOf(track))} onClick={closeNowPlaying}>{track.album}</a>
+        )}
+      </div>
+      <IconButton name={fav ? 'heart' : 'heartOutline'} label="Favorite" active={fav} className={circle ? 'circle' : ''} onClick={() => toast(toggleFavorite(track.id) ? 'Added to favorites' : 'Removed from favorites')} />
+      <IconButton name="more" label="More" className={circle ? 'circle' : ''} onClick={() => openTrackMenu(track.id)} />
+    </div>
+  );
+}
+
 export function NowPlaying() {
   useIndex();
+  const wide = useWide();
   const open = useStore(uiStore, (s) => s.npOpen);
   const tabRaw = useStore(uiStore, (s) => s.npTab);
   const id = usePlayer((s) => s.currentId);
@@ -247,21 +181,66 @@ export function NowPlaying() {
     v?.pause();
   };
 
+  const top = (
+    <div className="np-top">
+      <IconButton name="chevronDown" label="Close player" onClick={closeNowPlaying} />
+      <div className="np-context">{context ?? 'Now playing'}</div>
+      {track.videoUrl ? (
+        <div className="seg" role="tablist">
+          <button type="button" className={!inVideo ? 'on' : ''} onClick={() => inVideo && switchToAudio()}>Song</button>
+          <button type="button" className={inVideo ? 'on' : ''} onClick={() => !inVideo && enterVideo()}>Video</button>
+        </div>
+      ) : <div style={{ width: 44 }} />}
+    </div>
+  );
+
+  // ---------- desktop / landscape: artwork and controls on the left, lyrics or queue on the right
+  if (wide) {
+    const side: 'lyrics' | 'queue' = tab === 'queue' ? 'queue' : 'lyrics';
+    return (
+      <div className={`np ${open ? 'open' : ''}`} aria-hidden={!open}>
+        {bg && <div className="np-bg" style={{ backgroundImage: `url(${bg})` }} />}
+        <div className="np-shade" />
+        <div className="np-body wide">
+          {top}
+          <div className="np-cols">
+            <div className="np-left">
+              {inVideo ? (
+                <VideoPane track={track} videoRef={videoRef} />
+              ) : (
+                <div className="np-art">{art ? <img src={art} alt="" /> : <Cover url={null} seed={track.title} />}</div>
+              )}
+              <TrackHeading track={track} fav={fav} circle />
+              {!inVideo && (
+                <>
+                  <ErrorBanner error={error} />
+                  <SeekBar />
+                  <QualityButton />
+                  <Controls />
+                  <Volume />
+                </>
+              )}
+            </div>
+            <div className="np-right">
+              <div className="tabs">
+                <button type="button" className={side === 'lyrics' ? 'on' : ''} onClick={() => setTab('lyrics')}>Lyrics</button>
+                <button type="button" className={side === 'queue' ? 'on' : ''} onClick={() => setTab('queue')}>Up next</button>
+              </div>
+              <div className="np-panel">{side === 'queue' ? <QueuePanel /> : <LyricsPanel track={track} plainOnly={inVideo} />}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------- phones and portrait tablets
   return (
     <div className={`np ${open ? 'open' : ''}`} aria-hidden={!open}>
       {bg && <div className="np-bg" style={{ backgroundImage: `url(${bg})` }} />}
       <div className="np-shade" />
       <div className="np-body">
-        <div className="np-top">
-          <IconButton name="chevronDown" label="Close player" onClick={closeNowPlaying} />
-          <div className="np-context">{context ?? 'Now playing'}</div>
-          {track.videoUrl ? (
-            <div className="seg" role="tablist">
-              <button type="button" className={!inVideo ? 'on' : ''} onClick={() => inVideo && switchToAudio()}>Song</button>
-              <button type="button" className={inVideo ? 'on' : ''} onClick={() => !inVideo && enterVideo()}>Video</button>
-            </div>
-          ) : <div style={{ width: 44 }} />}
-        </div>
+        {top}
 
         {inVideo ? (
           <>
@@ -271,6 +250,7 @@ export function NowPlaying() {
                 <div className="np-title">{track.title}</div>
                 <div className="np-artist">{artistLine(track)}</div>
               </div>
+              <IconButton name="more" label="More" onClick={() => openTrackMenu(track.id)} />
             </div>
             <div className="tabs">
               <button type="button" className={tab === 'lyrics' ? 'on' : ''} onClick={() => setTab('lyrics')}>Lyrics</button>
@@ -294,32 +274,14 @@ export function NowPlaying() {
               </div>
             )}
 
-            {tab === 'player' && (
-              <div className="np-meta">
-                <div className="np-meta-text">
-                  <div className="np-title">{track.title}</div>
-                  <a className="np-artist" href={'#' + artistPath(primaryArtistKey(track))} onClick={closeNowPlaying}>{artistLine(track)}</a>
-                  {track.album && (
-                    <a className="np-album" href={'#' + albumPath(albumKeyOf(track))} onClick={closeNowPlaying}>{track.album}</a>
-                  )}
-                </div>
-                <IconButton name={fav ? 'heart' : 'heartOutline'} label="Favorite" active={fav} className="circle" onClick={() => toast(toggleFavorite(track.id) ? 'Added to favorites' : 'Removed from favorites')} />
-                <IconButton name="more" label="More" className="circle" onClick={() => openTrackMenu(track.id)} />
-              </div>
-            )}
-
+            {tab === 'player' && <TrackHeading track={track} fav={fav} circle />}
             {tab === 'lyrics' && <div className="np-panel"><LyricsPanel track={track} /></div>}
             {tab === 'queue' && <div className="np-panel"><QueuePanel /></div>}
             {tab === 'player' && <div className="np-flex" />}
 
-            {error && (
-              <div className="np-error">
-                <span>{error}</span>
-                <button type="button" onClick={() => { clearError(); pause(); play(); }}>Retry</button>
-              </div>
-            )}
+            <ErrorBanner error={error} />
             <SeekBar />
-            <QualityBadge />
+            <QualityButton />
             <Controls />
             {tab === 'player' && <Volume />}
             <div className="np-tabs">

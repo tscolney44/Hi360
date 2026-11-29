@@ -5,7 +5,6 @@ import type { Quality, QualityPref } from '../types';
 export interface Settings {
   wifiQuality: QualityPref;
   cellularQuality: QualityPref;
-  downloadQuality: 'aac96' | 'aac256';
   eqEnabled: boolean;
   eqGains: number[];
   eqPreset: string;
@@ -16,7 +15,6 @@ export interface Settings {
 export const settingsStore = persistedStore<Settings>('hi360.settings.v1', {
   wifiQuality: 'auto',
   cellularQuality: 'auto',
-  downloadQuality: 'aac256',
   eqEnabled: false,
   eqGains: EQ_BANDS.map(() => 0),
   eqPreset: 'Flat',

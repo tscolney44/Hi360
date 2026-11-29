@@ -2,16 +2,20 @@ import { useEffect, useRef } from 'react';
 import { Dock } from './components/Dock';
 import { Empty } from './components/common';
 import { NowPlaying } from './components/NowPlaying';
+import { PlayerBar } from './components/PlayerBar';
 import { SheetHost, Toast } from './components/Sheets';
+import { Sidebar } from './components/Sidebar';
+import { useShortcuts } from './lib/keys';
 import { segments, useRoute } from './lib/router';
 import { useStore } from './lib/store';
 import { catalogStore, initCatalog, syncCatalog, syncIfStale, useIndex } from './state/catalog';
-import { restoreSession } from './state/player';
+import { currentTrack, restoreSession, usePlayer } from './state/player';
+import { artistLine } from './data/catalog';
 import { useSettings } from './state/settings';
 import { closeNowPlaying } from './state/ui';
 import { AlbumScreen, ArtistScreen } from './screens/detail';
 import {
-  DownloadsScreen, ExploreScreen, FavoritesScreen, GenreScreen, HomeScreen, LibraryScreen, PlaylistScreen, SearchScreen,
+  ExploreScreen, FavoritesScreen, GenreScreen, HomeScreen, LibraryScreen, PlaylistScreen, SearchScreen,
 } from './screens/lists';
 import { SettingsRouter } from './screens/settings';
 
@@ -24,7 +28,6 @@ function Screen({ route }: { route: string }) {
     case 'artist': return <ArtistScreen route={route} />;
     case 'genre': return <GenreScreen route={route} />;
     case 'favorites': return <FavoritesScreen />;
-    case 'downloads': return <DownloadsScreen />;
     case 'playlist': return <PlaylistScreen route={route} />;
     case 'settings': return <SettingsRouter route={route} />;
     default: return <HomeScreen />;
@@ -40,6 +43,8 @@ export default function App() {
   const syncing = useStore(catalogStore, (s) => s.syncing);
   const reduce = useSettings((s) => s.reduceEffects);
   const scroller = useRef<HTMLElement>(null);
+  const currentId = usePlayer((s) => s.currentId);
+  useShortcuts();
 
   useEffect(() => {
     void initCatalog();
@@ -64,8 +69,15 @@ export default function App() {
     document.documentElement.classList.toggle('reduce-fx', reduce);
   }, [reduce]);
 
+  // Browser tab / window title follows the song that is playing.
+  useEffect(() => {
+    const t = currentId ? currentTrack() : null;
+    document.title = t ? `${t.title} · ${artistLine(t)}` : 'Hi360';
+  }, [currentId, index]);
+
   return (
-    <div className="app">
+    <div className={`app ${currentId ? 'has-track' : ''}`}>
+      <Sidebar />
       <main className="scroller" ref={scroller}>
         <div className="screen">
           {offline && index && <div className="banner">Offline · showing your saved catalog</div>}
@@ -83,6 +95,7 @@ export default function App() {
         </div>
       </main>
       <Dock />
+      <PlayerBar />
       <NowPlaying />
       <SheetHost />
       <Toast />
