@@ -30,14 +30,8 @@ export function PlayerBar() {
         <IconButton name="more" label="More" onClick={() => openTrackMenu(track.id)} />
       </div>
       <div className="pb-center">
-        {mode === 'audio' ? (
-          <>
-            <Controls compact />
-            <SeekBar inline />
-          </>
-        ) : (
-          <button type="button" className="btn soft" onClick={() => openNowPlaying()}>Playing video · open player</button>
-        )}
+        <Controls compact />
+        <SeekBar inline />
       </div>
       <div className="pb-right">
         {mode === 'audio' && <QualityButton short />}

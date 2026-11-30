@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { artistLine, primaryArtistKey, albumKeyOf } from '../data/catalog';
 import { coverUrl } from '../lib/covers';
+import { exitFullscreen } from '../lib/fullscreen';
 import { useWide } from '../lib/layout';
 import { albumPath, artistPath } from '../lib/router';
 import { useStore } from '../lib/store';
@@ -9,7 +10,7 @@ import { useLyrics } from '../lyrics/cache';
 import { useIndex } from '../state/catalog';
 import { toggleFavorite, useLibrary } from '../state/library';
 import {
-  clearError, currentTrack, enterVideo, exitVideo, jumpTo, next, pause, play, playerStore,
+  clearError, currentTrack, enterVideo, exitVideo, jumpTo, pause, play, playerStore,
   removeFromQueue, seek, usePlayer,
 } from '../state/player';
 import { closeNowPlaying, openTrackMenu, toast, uiStore } from '../state/ui';
@@ -17,6 +18,7 @@ import type { Track } from '../types';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
 import { Controls, QualityButton, SeekBar, Volume } from './PlayerControls';
+import { VideoStage } from './VideoStage';
 import { IconButton } from './common';
 
 function SyncedLyrics({ synced }: { synced: string }) {
@@ -100,27 +102,6 @@ function QueuePanel() {
   );
 }
 
-function VideoPane({ track, videoRef }: { track: Track; videoRef: React.RefObject<HTMLVideoElement | null> }) {
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    const start = playerStore.get().videoStart;
-    const go = () => {
-      if (start > 0) {
-        try { v.currentTime = start; } catch { /* ignore */ }
-      }
-      void v.play().catch(() => undefined);
-    };
-    v.addEventListener('loadedmetadata', go, { once: true });
-    return () => v.removeEventListener('loadedmetadata', go);
-  }, [track.id, videoRef]);
-  return (
-    <div className="video-box">
-      <video ref={videoRef} key={track.id} src={track.videoUrl ?? undefined} controls playsInline preload="metadata" onEnded={() => next(true)} />
-    </div>
-  );
-}
-
 function ErrorBanner({ error }: { error: string | null }) {
   if (!error) return null;
   return (
@@ -147,24 +128,31 @@ function TrackHeading({ track, fav, circle }: { track: Track; fav: boolean; circ
   );
 }
 
+function ModeLabel({ video }: { video: boolean }) {
+  return video ? (
+    <div className="quality-row"><span className="quality-text">Music video</span></div>
+  ) : (
+    <QualityButton />
+  );
+}
+
 export function NowPlaying() {
   useIndex();
   const wide = useWide();
   const open = useStore(uiStore, (s) => s.npOpen);
-  const tabRaw = useStore(uiStore, (s) => s.npTab);
+  const tab = useStore(uiStore, (s) => s.npTab);
   const id = usePlayer((s) => s.currentId);
   const mode = usePlayer((s) => s.mode);
   const context = usePlayer((s) => s.context);
   const error = usePlayer((s) => s.error);
   const track = id ? currentTrack() : null;
   const fav = useLibrary((s) => (id ? s.favorites.includes(id) : false));
-  const videoRef = useRef<HTMLVideoElement>(null);
 
+  // Closing the player while the video is on: leave full screen and carry on with the audio.
   useEffect(() => {
     if (!open && playerStore.get().mode === 'video') {
-      const v = videoRef.current;
-      exitVideo(v?.currentTime ?? playerStore.get().videoStart, false);
-      v?.pause();
+      void exitFullscreen();
+      exitVideo();
     }
   }, [open]);
 
@@ -172,14 +160,9 @@ export function NowPlaying() {
   const bg = coverUrl(track.coverUrl, 300, track.coverThumbUrl);
   const art = coverUrl(track.coverUrl, 800, track.coverThumbUrl);
   const inVideo = mode === 'video';
-  const tab = inVideo && tabRaw === 'player' ? 'lyrics' : tabRaw;
   const setTab = (t: 'player' | 'lyrics' | 'queue') => uiStore.set({ npTab: t });
-
-  const switchToAudio = () => {
-    const v = videoRef.current;
-    exitVideo(v?.currentTime ?? 0, !!v && !v.paused);
-    v?.pause();
-  };
+  const artwork = <div className="np-art">{art ? <img src={art} alt="" /> : <Cover url={null} seed={track.title} />}</div>;
+  const video = <VideoStage title={track.title} subtitle={artistLine(track)} />;
 
   const top = (
     <div className="np-top">
@@ -187,14 +170,14 @@ export function NowPlaying() {
       <div className="np-context">{context ?? 'Now playing'}</div>
       {track.videoUrl ? (
         <div className="seg" role="tablist">
-          <button type="button" className={!inVideo ? 'on' : ''} onClick={() => inVideo && switchToAudio()}>Song</button>
+          <button type="button" className={!inVideo ? 'on' : ''} onClick={() => inVideo && exitVideo()}>Song</button>
           <button type="button" className={inVideo ? 'on' : ''} onClick={() => !inVideo && enterVideo()}>Video</button>
         </div>
       ) : <div style={{ width: 44 }} />}
     </div>
   );
 
-  // ---------- desktop / landscape: artwork and controls on the left, lyrics or queue on the right
+  // ---------- desktop / landscape: artwork or video and controls on the left, lyrics or queue on the right
   if (wide) {
     const side: 'lyrics' | 'queue' = tab === 'queue' ? 'queue' : 'lyrics';
     return (
@@ -203,30 +186,22 @@ export function NowPlaying() {
         <div className="np-shade" />
         <div className="np-body wide">
           {top}
-          <div className="np-cols">
+          <div className={`np-cols ${inVideo ? 'video' : ''}`}>
             <div className="np-left">
-              {inVideo ? (
-                <VideoPane track={track} videoRef={videoRef} />
-              ) : (
-                <div className="np-art">{art ? <img src={art} alt="" /> : <Cover url={null} seed={track.title} />}</div>
-              )}
+              {inVideo ? video : artwork}
               <TrackHeading track={track} fav={fav} circle />
-              {!inVideo && (
-                <>
-                  <ErrorBanner error={error} />
-                  <SeekBar />
-                  <QualityButton />
-                  <Controls />
-                  <Volume />
-                </>
-              )}
+              <ErrorBanner error={error} />
+              <SeekBar />
+              <ModeLabel video={inVideo} />
+              <Controls />
+              <Volume />
             </div>
             <div className="np-right">
               <div className="tabs">
                 <button type="button" className={side === 'lyrics' ? 'on' : ''} onClick={() => setTab('lyrics')}>Lyrics</button>
                 <button type="button" className={side === 'queue' ? 'on' : ''} onClick={() => setTab('queue')}>Up next</button>
               </div>
-              <div className="np-panel">{side === 'queue' ? <QueuePanel /> : <LyricsPanel track={track} plainOnly={inVideo} />}</div>
+              <div className="np-panel">{side === 'queue' ? <QueuePanel /> : <LyricsPanel track={track} />}</div>
             </div>
           </div>
         </div>
@@ -241,55 +216,35 @@ export function NowPlaying() {
       <div className="np-shade" />
       <div className="np-body">
         {top}
+        {inVideo ? video : tab === 'player' && <div className="np-stage">{artwork}</div>}
 
-        {inVideo ? (
-          <>
-            <VideoPane track={track} videoRef={videoRef} />
-            <div className="np-meta compact">
-              <div className="np-meta-text">
-                <div className="np-title">{track.title}</div>
-                <div className="np-artist">{artistLine(track)}</div>
-              </div>
-              <IconButton name="more" label="More" onClick={() => openTrackMenu(track.id)} />
-            </div>
-            <div className="tabs">
-              <button type="button" className={tab === 'lyrics' ? 'on' : ''} onClick={() => setTab('lyrics')}>Lyrics</button>
-              <button type="button" className={tab === 'queue' ? 'on' : ''} onClick={() => setTab('queue')}>Up next</button>
-            </div>
-            <div className="np-panel">{tab === 'queue' ? <QueuePanel /> : <LyricsPanel track={track} plainOnly />}</div>
-          </>
+        {tab === 'player' ? (
+          <TrackHeading track={track} fav={fav} circle />
         ) : (
-          <>
-            {tab === 'player' ? (
-              <div className="np-art">{art ? <img src={art} alt="" /> : <Cover url={null} seed={track.title} />}</div>
-            ) : (
-              <div className="np-meta compact">
-                <Cover url={track.coverUrl} thumb={track.coverThumbUrl} size={120} seed={track.album ?? track.title} className="np-mini-cover" />
-                <div className="np-meta-text">
-                  <div className="np-title">{track.title}</div>
-                  <div className="np-artist">{artistLine(track)}</div>
-                </div>
-                <IconButton name={fav ? 'heart' : 'heartOutline'} label="Favorite" active={fav} onClick={() => toast(toggleFavorite(track.id) ? 'Added to favorites' : 'Removed from favorites')} />
-                <IconButton name="more" label="More" onClick={() => openTrackMenu(track.id)} />
-              </div>
-            )}
-
-            {tab === 'player' && <TrackHeading track={track} fav={fav} circle />}
-            {tab === 'lyrics' && <div className="np-panel"><LyricsPanel track={track} /></div>}
-            {tab === 'queue' && <div className="np-panel"><QueuePanel /></div>}
-            {tab === 'player' && <div className="np-flex" />}
-
-            <ErrorBanner error={error} />
-            <SeekBar />
-            <QualityButton />
-            <Controls />
-            {tab === 'player' && <Volume />}
-            <div className="np-tabs">
-              <IconButton name="lyrics" label="Lyrics" active={tab === 'lyrics'} onClick={() => setTab(tab === 'lyrics' ? 'player' : 'lyrics')} />
-              <IconButton name="queue" label="Queue" active={tab === 'queue'} onClick={() => setTab(tab === 'queue' ? 'player' : 'queue')} />
+          <div className="np-meta compact">
+            {!inVideo && <Cover url={track.coverUrl} thumb={track.coverThumbUrl} size={120} seed={track.album ?? track.title} className="np-mini-cover" />}
+            <div className="np-meta-text">
+              <div className="np-title">{track.title}</div>
+              <div className="np-artist">{artistLine(track)}</div>
             </div>
-          </>
+            <IconButton name={fav ? 'heart' : 'heartOutline'} label="Favorite" active={fav} onClick={() => toast(toggleFavorite(track.id) ? 'Added to favorites' : 'Removed from favorites')} />
+            <IconButton name="more" label="More" onClick={() => openTrackMenu(track.id)} />
+          </div>
         )}
+
+        {tab === 'lyrics' && <div className="np-panel"><LyricsPanel track={track} /></div>}
+        {tab === 'queue' && <div className="np-panel"><QueuePanel /></div>}
+        {inVideo && tab === 'player' && <div className="np-flex" />}
+
+        <ErrorBanner error={error} />
+        <SeekBar />
+        <ModeLabel video={inVideo} />
+        <Controls />
+        {tab === 'player' && <Volume />}
+        <div className="np-tabs">
+          <IconButton name="lyrics" label="Lyrics" active={tab === 'lyrics'} onClick={() => setTab(tab === 'lyrics' ? 'player' : 'lyrics')} />
+          <IconButton name="queue" label="Queue" active={tab === 'queue'} onClick={() => setTab(tab === 'queue' ? 'player' : 'queue')} />
+        </div>
       </div>
     </div>
   );

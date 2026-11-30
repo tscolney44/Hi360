@@ -10,6 +10,7 @@ export interface Settings {
   eqPreset: string;
   reduceEffects: boolean;
   prefetchLyrics: boolean;
+  prefetchVideo: boolean;
 }
 
 export const settingsStore = persistedStore<Settings>('hi360.settings.v1', {
@@ -20,6 +21,7 @@ export const settingsStore = persistedStore<Settings>('hi360.settings.v1', {
   eqPreset: 'Flat',
   reduceEffects: false,
   prefetchLyrics: true,
+  prefetchVideo: true,
 });
 
 export function useSettings<S>(selector: (s: Settings) => S): S {

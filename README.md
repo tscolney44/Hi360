@@ -48,8 +48,15 @@ Key ideas:
   or the browser can't play it, the player falls back to the next quality. Tapping the quality
   label in Now Playing (or "Change audio quality" in the ⋯ menu) lets you pick the quality of the
   current song by hand; the next song goes back to the Settings choice.
-- **Video / audio.** The ⋯ menu of the playing song has "Convert to Video" / "Convert to Audio".
-  It is disabled when the song has no Video URL in the sheet.
+- **Video / audio.** The Song | Video switch at the top of Now Playing, or "Convert to Video" /
+  "Convert to Audio" in the ⋯ menu (disabled when the song has no Video URL in the sheet), switch
+  between the two at the same timestamp. The video has no browser controls: it uses the same seek
+  bar and buttons as the audio, and it is shown at its own aspect ratio. Tap the video for the
+  full-screen button (phones follow the device orientation, desktops go landscape; key V on desktop).
+  On Wi-Fi the current song's video is preloaded in the background (Settings → Preload music videos),
+  and the next song's video starts loading shortly after a video starts. For the fastest start encode
+  the videos with the MP4 "faststart" flag (`ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4`)
+  and make sure the host answers Range requests.
 - **Desktop layout** (window 900 px wide or more, which includes landscape tablets): sidebar,
   player bar at the bottom, two-column Now Playing (artwork left, lyrics / queue right), keyboard
   shortcuts (listed in Settings), right-click on a song for its menu, hover play buttons and

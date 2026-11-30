@@ -98,6 +98,9 @@ export function SettingsScreen() {
           <SettingRow title="Preload lyrics" hint="Fetch lyrics for the current and next songs">
             <Toggle on={s.prefetchLyrics} label="Preload lyrics" onChange={(v) => settingsStore.set({ prefetchLyrics: v })} />
           </SettingRow>
+          <SettingRow title="Preload music videos" hint="On Wi-Fi, starts loading a song’s video in the background so it opens instantly">
+            <Toggle on={s.prefetchVideo} label="Preload music videos" onChange={(v) => settingsStore.set({ prefetchVideo: v })} />
+          </SettingRow>
         </div>
       </Section>
 

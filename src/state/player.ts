@@ -27,7 +27,7 @@ export interface PlayerState {
   qualitySource: 'stream' | null;
   manualQuality: Quality | null;
   mode: 'audio' | 'video';
-  videoStart: number;
+  videoAspect: number;
   error: string | null;
   context: string | null;
 }
@@ -48,7 +48,7 @@ export const playerStore = createStore<PlayerState>({
   qualitySource: null,
   manualQuality: null,
   mode: 'audio',
-  videoStart: 0,
+  videoAspect: 16 / 9,
   error: null,
   context: null,
 });
@@ -124,6 +124,7 @@ function loadCurrent(autoplay: boolean, startAt = 0, exclude: Quality[] = [], qu
     if (settingsStore.get().prefetchLyrics) {
       prefetchLyrics([track, ...upcoming(2)]);
     }
+    scheduleWarm(track);
   }
 }
 
@@ -157,7 +158,7 @@ function tick(time: number) {
   const s = P.get();
   const d = time - lastTick;
   lastTick = time;
-  if (!s.playing || s.mode !== 'audio') return;
+  if (!s.playing) return;
   if (d > 0 && d <= 1.5) {
     accum += d;
     trackListened += d;
@@ -201,7 +202,7 @@ engine.subscribe((e) => {
       if (s.mode === 'audio') onEnded();
       break;
     case 'error':
-      onEngineError(e.message);
+      if (s.mode === 'audio') onEngineError(e.message);
       break;
   }
 });
@@ -243,6 +244,7 @@ export function playList(ids: string[], start = 0, opts: { shuffle?: boolean; la
   const startId = ids[start];
   const list = ids.filter((id) => idx.trackById.has(id));
   if (!list.length) return;
+  const wasVideo = P.get().mode === 'video';
   const wantShuffle = opts.shuffle ?? P.get().shuffle;
   let queue = list;
   let at = Math.max(0, list.indexOf(startId));
@@ -260,10 +262,14 @@ export function playList(ids: string[], start = 0, opts: { shuffle?: boolean; la
     currentId: queue[at],
     shuffle: wantShuffle,
     context: opts.label ?? null,
-    mode: P.get().mode === 'video' && track?.videoUrl ? 'video' : 'audio',
+    mode: wasVideo && track?.videoUrl ? 'video' : 'audio',
   });
-  if (P.get().mode === 'video') P.set({ videoStart: 0, playing: false });
-  else loadCurrent(true);
+  if (P.get().mode === 'video') {
+    startVideo(track!, 0, true);
+  } else {
+    if (wasVideo) stopVideo();
+    loadCurrent(true);
+  }
 }
 
 export function playOne(id: string, label?: string) {
@@ -276,10 +282,15 @@ function goTo(i: number, autoplay = true) {
   if (!idx || i < 0 || i >= s.queue.length) return;
   const id = s.queue[i];
   const t = idx.trackById.get(id);
-  const keepVideo = s.mode === 'video' && !!t?.videoUrl;
-  P.set({ index: i, currentId: id, mode: keepVideo ? 'video' : 'audio', videoStart: 0 });
-  if (!keepVideo) loadCurrent(autoplay);
-  else syncMediaSession(t!);
+  const wasVideo = s.mode === 'video';
+  const keepVideo = wasVideo && !!t?.videoUrl;
+  P.set({ index: i, currentId: id, mode: keepVideo ? 'video' : 'audio' });
+  if (keepVideo) {
+    startVideo(t!, 0, autoplay);
+  } else {
+    if (wasVideo) stopVideo();
+    loadCurrent(autoplay);
+  }
 }
 
 export function next(auto = false) {
@@ -288,8 +299,8 @@ export function next(auto = false) {
   if (s.index < s.queue.length - 1) return goTo(s.index + 1);
   if (s.repeat === 'all') return goTo(0);
   if (auto) {
-    engine.pause();
-    engine.seek(0);
+    pause();
+    seek(0);
     P.set({ playing: false, time: 0 });
   }
 }
@@ -308,7 +319,17 @@ export function jumpTo(i: number) {
 }
 
 export function seek(sec: number) {
-  if (P.get().mode !== 'audio') return;
+  if (P.get().mode === 'video') {
+    try {
+      videoEl.currentTime = sec;
+    } catch {
+      videoSeekTo = sec;
+    }
+    lastTick = sec;
+    P.set({ time: sec });
+    updateMediaPosition();
+    return;
+  }
   engine.seek(sec);
   lastTick = sec;
   P.set({ time: sec });
@@ -317,12 +338,23 @@ export function seek(sec: number) {
 
 export function play() {
   const s = P.get();
-  if (!s.currentId || s.mode !== 'audio') return;
+  if (!s.currentId) return;
+  if (s.mode === 'video') {
+    videoWanted = true;
+    P.set({ buffering: videoEl.readyState < 3 });
+    void videoEl.play().catch(() => syncVideoState());
+    return;
+  }
   if (loadedId !== s.currentId || !engine.isLoaded()) loadCurrent(true, s.time);
   else void engine.play();
 }
 
 export function pause() {
+  if (P.get().mode === 'video') {
+    videoWanted = false;
+    videoEl.pause();
+    return;
+  }
   engine.pause();
 }
 
@@ -330,15 +362,20 @@ export function toggle() {
   P.get().playing ? pause() : play();
 }
 
+function applyVolume() {
+  const v = P.get().muted ? 0 : P.get().volume;
+  engine.setVolume(v);
+  videoEl.volume = v;
+}
+
 export function setVolume(v: number) {
   P.set({ volume: v, muted: false });
-  engine.setVolume(v);
+  applyVolume();
 }
 
 export function toggleMute() {
-  const m = !P.get().muted;
-  P.set({ muted: m });
-  engine.setVolume(m ? 0 : P.get().volume);
+  P.set({ muted: !P.get().muted });
+  applyVolume();
 }
 
 export function toggleShuffle() {
@@ -417,38 +454,186 @@ export function setCurrentQuality(pref: QualityPref) {
 }
 
 // ---------------------------------------------------------------- video mode
+// One <video> element lives for the whole session. VideoStage puts it on screen; the player
+// store drives it exactly like the audio engine, so the same buttons control both.
 
+export const videoEl: HTMLVideoElement = document.createElement('video');
+videoEl.playsInline = true;
+videoEl.preload = 'auto';
+videoEl.setAttribute('playsinline', '');
+videoEl.setAttribute('webkit-playsinline', '');
+
+let videoFor: string | null = null; // track whose video is loaded in videoEl
+let videoSeekTo = 0;
+let videoWanted = false;
+let warmNextUrl: string | null = null;
+let warmTimer: ReturnType<typeof setTimeout> | undefined;
+let warmNextTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Second, hidden element: starts fetching the next song's video so skipping stays quick.
+const warmEl = document.createElement('video');
+warmEl.preload = 'auto';
+warmEl.muted = true;
+
+const lowData = () => {
+  const n = getNet();
+  return n.saveData || n.cellular || !settingsStore.get().prefetchVideo;
+};
+
+function videoState() {
+  const v = videoEl;
+  const playing = !v.paused && !v.ended;
+  return { playing, buffering: v.seeking || ((playing || videoWanted) && v.readyState < 3) };
+}
+
+function syncVideoState() {
+  if (P.get().mode !== 'video') return;
+  const st = videoState();
+  P.set(st);
+  updateMediaState();
+  if (!st.playing) flushListened();
+}
+
+function syncVideoTime() {
+  if (P.get().mode !== 'video') return;
+  const d = videoEl.duration;
+  P.set({ time: videoEl.currentTime, duration: isFinite(d) && d > 0 ? d : currentTrack()?.durationSec ?? 0 });
+  tick(videoEl.currentTime);
+}
+
+videoEl.addEventListener('timeupdate', syncVideoTime);
+videoEl.addEventListener('durationchange', syncVideoTime);
+for (const ev of ['play', 'pause', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'canplay', 'loadstart']) {
+  videoEl.addEventListener(ev, syncVideoState);
+}
+videoEl.addEventListener('loadedmetadata', () => {
+  if (videoSeekTo > 0) {
+    try {
+      videoEl.currentTime = videoSeekTo;
+    } catch {
+      /* not seekable yet */
+    }
+  }
+  videoSeekTo = 0;
+  if (videoEl.videoWidth && videoEl.videoHeight) P.set({ videoAspect: videoEl.videoWidth / videoEl.videoHeight });
+});
+videoEl.addEventListener('ended', () => {
+  if (P.get().mode === 'video') next(true);
+});
+videoEl.addEventListener('error', () => {
+  if (P.get().mode !== 'video' || !videoEl.getAttribute('src')) return;
+  toast('Video unavailable, playing the song instead');
+  exitVideo();
+});
+
+function setVideoSource(track: Track, startAt: number) {
+  if (!track.videoUrl) return;
+  if (videoFor !== track.id || videoEl.error) {
+    videoFor = track.id;
+    videoSeekTo = startAt;
+    P.set({ videoAspect: 16 / 9 });
+    videoEl.poster = coverUrl(track.coverUrl, 800, track.coverThumbUrl) ?? '';
+    videoEl.src = track.videoUrl;
+    videoEl.load();
+  } else if (videoEl.readyState >= 1) {
+    try {
+      videoEl.currentTime = startAt;
+    } catch {
+      videoSeekTo = startAt;
+    }
+  } else {
+    videoSeekTo = startAt;
+  }
+}
+
+function startVideo(track: Track, startAt: number, autoplay: boolean) {
+  setVideoSource(track, startAt);
+  lastTick = startAt;
+  videoWanted = autoplay;
+  videoEl.volume = P.get().muted ? 0 : P.get().volume;
+  P.set({ time: startAt, duration: track.durationSec ?? 0, playing: false, buffering: autoplay, error: null });
+  if (autoplay) void videoEl.play().catch(() => syncVideoState());
+  syncMediaSession(track);
+  scheduleWarmNext();
+}
+
+function stopVideo() {
+  videoWanted = false;
+  videoEl.pause();
+}
+
+/** Called by VideoStage after it re-attaches the element (a paused element must not stay paused by accident). */
+export function ensureVideoPlaying() {
+  if (P.get().mode === 'video' && videoWanted && videoEl.paused) void videoEl.play().catch(() => undefined);
+}
+
+/** Starts loading the current song's video in the background (Wi-Fi only) so switching to it is quick. */
+export function warmVideo(track: Track | null | undefined) {
+  if (!track?.videoUrl || lowData() || P.get().mode === 'video') return;
+  if (videoFor === track.id && !videoEl.error) return;
+  videoFor = track.id;
+  videoSeekTo = 0;
+  P.set({ videoAspect: 16 / 9 });
+  videoEl.poster = coverUrl(track.coverUrl, 800, track.coverThumbUrl) ?? '';
+  videoEl.src = track.videoUrl;
+  videoEl.load();
+}
+
+function scheduleWarm(track: Track) {
+  clearTimeout(warmTimer);
+  if (!track.videoUrl) return;
+  warmTimer = setTimeout(() => {
+    if (P.get().currentId === track.id) warmVideo(track);
+  }, 1500);
+}
+
+function scheduleWarmNext() {
+  clearTimeout(warmNextTimer);
+  if (lowData()) return;
+  warmNextTimer = setTimeout(() => {
+    const n = upcoming(1)[0];
+    if (n?.videoUrl && n.videoUrl !== warmNextUrl) {
+      warmNextUrl = n.videoUrl;
+      warmEl.src = n.videoUrl;
+      warmEl.load();
+    }
+  }, 4000);
+}
+
+/** Switches to the music video at the same position, keeping play / pause as it is. */
 export function enterVideo() {
   const t = currentTrack();
-  if (!t?.videoUrl) return;
-  const time = P.get().time;
-  engine.pause();
-  P.set({ mode: 'video', videoStart: time, playing: false, buffering: false });
-}
-
-/** Switches the current song between audio and its music video (the 3-dot menu action). */
-export function convertCurrent() {
   const s = P.get();
-  const t = currentTrack();
-  if (!t) return;
-  if (s.mode === 'audio') {
-    if (t.videoUrl) enterVideo();
-    return;
-  }
-  const v = document.querySelector<HTMLVideoElement>('.video-box video');
-  exitVideo(v?.currentTime ?? s.videoStart, !!v && !v.paused);
-  v?.pause();
+  if (!t?.videoUrl || s.mode === 'video') return;
+  const at = loadedId === t.id && engine.isLoaded() ? engine.getTime() : s.time;
+  const wasPlaying = s.playing;
+  engine.pause();
+  flushListened();
+  P.set({ mode: 'video' });
+  startVideo(t, at, wasPlaying);
 }
 
-export function exitVideo(time: number, resume: boolean) {
-  P.set({ mode: 'audio', time });
+/** Goes back to the audio stream at the video's current position. */
+export function exitVideo() {
+  if (P.get().mode !== 'video') return;
+  const time = videoEl.currentTime || P.get().time;
+  const wasPlaying = !videoEl.paused && !videoEl.ended;
+  stopVideo();
+  flushListened();
+  P.set({ mode: 'audio', time, playing: false, buffering: wasPlaying });
+  lastTick = time;
   if (loadedId === P.get().currentId && engine.isLoaded()) {
     engine.seek(time);
-    lastTick = time;
-    if (resume) void engine.play();
+    if (wasPlaying) void engine.play();
   } else {
-    loadCurrent(resume, time);
+    loadCurrent(wasPlaying, time, [], true);
   }
+}
+
+/** The 3-dot menu action: song <-> video. */
+export function convertCurrent() {
+  if (P.get().mode === 'audio') enterVideo();
+  else exitVideo();
 }
 
 // ---------------------------------------------------------------- session

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { fullscreenElement, toggleVideoFullscreen } from './fullscreen';
 import { navigate } from './router';
 import { toggleFavorite } from '../state/library';
 import {
@@ -15,6 +16,7 @@ export const SHORTCUTS: [string, string][] = [
   ['S / R', 'Shuffle / repeat'],
   ['L', 'Lyrics'],
   ['F', 'Favorite the current song'],
+  ['V', 'Video full screen'],
   ['/', 'Search'],
   ['Esc', 'Close player or menu'],
 ];
@@ -32,6 +34,7 @@ export function useShortcuts() {
 
       const ui = uiStore.get();
       if (e.key === 'Escape') {
+        if (fullscreenElement()) return; // the browser is leaving full screen
         if (ui.sheet) closeSheet();
         else if (ui.npOpen) closeNowPlaying();
         return;
@@ -44,18 +47,19 @@ export function useShortcuts() {
       }
       const p = playerStore.get();
       if (!p.currentId) return;
-      const audio = p.mode === 'audio';
       switch (e.key.toLowerCase()) {
         case ' ':
-          if (tag === 'BUTTON' || tag === 'A' || !audio) return;
+          if (tag === 'BUTTON' || tag === 'A') return;
           e.preventDefault();
           toggle();
           break;
         case 'arrowright':
-          if (audio) { e.preventDefault(); seekBy(5); }
+          e.preventDefault();
+          seekBy(5);
           break;
         case 'arrowleft':
-          if (audio) { e.preventDefault(); seekBy(-5); }
+          e.preventDefault();
+          seekBy(-5);
           break;
         case 'arrowup':
           e.preventDefault();
@@ -76,6 +80,9 @@ export function useShortcuts() {
           break;
         case 'f':
           toast(toggleFavorite(p.currentId) ? 'Added to favorites' : 'Removed from favorites');
+          break;
+        case 'v':
+          if (p.mode === 'video') toggleVideoFullscreen();
           break;
         default:
       }

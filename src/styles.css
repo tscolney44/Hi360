@@ -211,17 +211,22 @@ kbd { font: inherit; font-size: 13px; background: var(--surface2); border: 1px s
 @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
 
 /* ---------- now playing ---------- */
-.np { position: fixed; inset: 0; z-index: 50; background: #0b0b0f; overflow: hidden; transform: translateY(100%); visibility: hidden; transition: transform 0.34s cubic-bezier(.2,.8,.2,1), visibility 0s linear 0.34s; }
+.np { position: fixed; inset: 0; height: 100%; height: 100dvh; z-index: 50; background: #0b0b0f; overflow: hidden; transform: translateY(100%); visibility: hidden; transition: transform 0.34s cubic-bezier(.2,.8,.2,1), visibility 0s linear 0.34s; }
 .np.open { transform: none; visibility: visible; transition-delay: 0s; }
 .np-bg { position: absolute; inset: -60px; background-size: cover; background-position: center; filter: blur(56px) saturate(1.5) brightness(0.62); transform: scale(1.15); }
 .np-shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,0.15), rgba(0,0,0,0.5)); }
-.np-body { position: relative; height: 100%; display: flex; flex-direction: column; padding: calc(var(--safe-t) + 8px) 22px calc(var(--safe-b) + 14px); max-width: 600px; margin: 0 auto; min-height: 0; }
+.np-body { position: relative; height: 100%; display: flex; flex-direction: column; padding: calc(var(--safe-t) + 8px) 22px calc(var(--safe-b) + 14px); max-width: 600px; margin: 0 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.np-body > * { flex-shrink: 0; }
+.np-body > .np-stage, .np-body > .np-panel { flex-shrink: 1; }
+.np-body.wide { overflow: hidden; }
 .np-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .np-context { flex: 1; text-align: center; font-size: 13px; color: rgba(255,255,255,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg { display: flex; background: rgba(255,255,255,0.14); border-radius: 16px; padding: 2px; }
 .seg button { padding: 5px 11px; border-radius: 14px; font-size: 13px; color: rgba(255,255,255,0.8); }
 .seg button.on { background: #fff; color: #000; font-weight: 600; }
+.np-stage { flex: 1 1 0; min-height: 110px; margin: 2px 0 12px; display: flex; align-items: center; justify-content: center; container-type: size; }
 .np-art { width: min(100%, 46vh); aspect-ratio: 1; flex: none; align-self: center; border-radius: 14px; overflow: hidden; box-shadow: 0 22px 60px rgba(0,0,0,0.55); margin: 4px 0 18px; background: #222; }
+@supports (width: 1cqw) { .np-stage .np-art { width: min(100cqw, 100cqh); margin: 0; } }
 .np-art img, .np-art .cover { width: 100%; height: 100%; object-fit: cover; }
 .np-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .np-meta.compact { margin: 2px 0 10px; }
@@ -256,8 +261,28 @@ kbd { font: inherit; font-size: 13px; background: var(--surface2); border: 1px s
 .tabs { display: flex; gap: 8px; margin-bottom: 8px; }
 .tabs button { padding: 7px 14px; border-radius: 16px; background: rgba(255,255,255,0.12); font-size: 14px; }
 .tabs button.on { background: #fff; color: #000; font-weight: 600; }
-.video-box { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; margin-bottom: 10px; }
-.video-box video { width: 100%; height: 100%; background: #000; }
+
+/* music video: own aspect ratio, no browser controls */
+.video-stage { position: relative; width: min(100%, calc(42vh * var(--ar, 1.7778))); aspect-ratio: var(--ar, 1.7778); margin: 4px auto 12px; background: #000; border-radius: 14px; overflow: hidden; flex: none; box-shadow: 0 18px 50px rgba(0,0,0,0.5); animation: fade 0.25s; cursor: pointer; }
+.vs-host, .vs-host video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vs-host video { display: block; object-fit: contain; background: #000; pointer-events: none; }
+.vs-spin { position: absolute; left: 50%; top: 50%; margin: -17px 0 0 -17px; z-index: 2; }
+.vs-fs { position: absolute; right: 8px; bottom: 8px; z-index: 3; width: 38px; height: 38px; border-radius: 10px; background: rgba(0,0,0,0.55); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.18s; }
+.video-stage.ui .vs-fs { opacity: 1; pointer-events: auto; }
+.video-stage.fs { width: 100vw; height: 100vh; height: 100dvh; max-width: none; border-radius: 0; margin: 0; aspect-ratio: auto; box-shadow: none; }
+.video-stage:fullscreen { width: 100%; height: 100%; border-radius: 0; margin: 0; aspect-ratio: auto; background: #000; }
+.video-stage.fs .vs-fs { display: none; }
+.vs-overlay { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: space-between; padding: calc(env(safe-area-inset-top, 0px) + 12px) calc(env(safe-area-inset-right, 0px) + 22px) calc(env(safe-area-inset-bottom, 0px) + 14px) calc(env(safe-area-inset-left, 0px) + 22px); background: linear-gradient(rgba(0,0,0,0.7), rgba(0,0,0,0) 30%, rgba(0,0,0,0) 58%, rgba(0,0,0,0.8)); opacity: 0; pointer-events: none; transition: opacity 0.2s; color: #fff; cursor: default; }
+.video-stage.ui .vs-overlay { opacity: 1; pointer-events: auto; }
+.vs-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.vs-titles { min-width: 0; }
+.vs-title { font-weight: 700; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vs-sub { font-size: 13.5px; color: rgba(255,255,255,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vs-bottom { display: flex; flex-direction: column; gap: 4px; max-width: 900px; width: 100%; margin: 0 auto; }
+.vs-bottom .controls.compact { justify-content: center; gap: 18px; margin: 0; }
+.vs-bottom .controls.compact .ibtn { width: 42px; height: 42px; }
+.vs-bottom .controls.compact .play-btn { width: 52px; height: 52px; background: #fff; color: #000; }
+@media (hover: hover) { .video-stage:hover .vs-fs { opacity: 1; pointer-events: auto; } }
 
 /* lyrics */
 .lyrics-wrap { height: 100%; display: flex; flex-direction: column; }
@@ -356,8 +381,10 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
   .np-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 480px) minmax(0, 1fr); gap: 72px; align-items: center; }
   .np-left { display: flex; flex-direction: column; min-width: 0; max-height: 100%; }
   .np-left .np-art { width: min(100%, max(220px, calc(100vh - 420px)), 480px); margin: 0 auto 20px; max-height: none; }
-  .np-left .video-box { margin-bottom: 18px; }
   .np-left .quality-btn { margin: 6px 0 2px; }
+  .np-cols.video { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 56px; }
+  .np-left .video-stage { width: min(100%, calc((100vh - 400px) * var(--ar, 1.7778))); margin: 0 auto 18px; }
+  .np-left .video-stage.fs { width: 100vw; margin: 0; }
   .np-right { display: flex; flex-direction: column; height: 100%; min-height: 0; padding-top: 6px; }
   .np-right .np-panel { margin-bottom: 0; }
   .np-body.wide .lyrics p { font-size: 34px; padding: 9px 0; }
@@ -380,4 +407,25 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
   .car-arrow.right { right: -14px; }
   .car-arrow.left .icon { transform: rotate(180deg); }
   .carousel-wrap:hover .car-arrow { opacity: 1; pointer-events: auto; }
+}
+
+/* short phone screens: keep every control on screen */
+@media (max-height: 760px) {
+  .np-body { padding-top: calc(var(--safe-t) + 4px); padding-bottom: calc(var(--safe-b) + 6px); }
+  .np-top { margin-bottom: 2px; }
+  .np-title { font-size: 20px; }
+  .np-artist { font-size: 15px; }
+  .np-album { font-size: 13px; }
+  .play-btn { width: 62px; height: 62px; }
+  .controls .ibtn { width: 44px; height: 44px; }
+  .seek input[type='range'], .volume input[type='range'] { height: 24px; }
+  .quality-row { min-height: 20px; margin: 2px 0; }
+  .volume { margin: 0; }
+  .lyrics p { font-size: 22px; }
+}
+@media (max-height: 640px) {
+  .video-stage { width: min(100%, calc(32vh * var(--ar, 1.7778))); }
+  .np-stage { min-height: 80px; margin-bottom: 6px; }
+  .np-meta { margin-bottom: 0; }
+  .np-tabs { margin-top: 0; }
 }
