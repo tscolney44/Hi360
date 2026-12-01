@@ -10,7 +10,7 @@ import { useLyrics } from '../lyrics/cache';
 import { useIndex } from '../state/catalog';
 import { toggleFavorite, useLibrary } from '../state/library';
 import {
-  clearError, currentTrack, enterVideo, exitVideo, jumpTo, pause, play, playerStore,
+  clearError, currentTrack, enterVideo, exitVideo, jumpTo, pause, play,
   removeFromQueue, seek, usePlayer,
 } from '../state/player';
 import { closeNowPlaying, openTrackMenu, toast, uiStore } from '../state/ui';
@@ -148,18 +148,16 @@ export function NowPlaying() {
   const track = id ? currentTrack() : null;
   const fav = useLibrary((s) => (id ? s.favorites.includes(id) : false));
 
-  // Closing the player while the video is on: leave full screen and carry on with the audio.
+  // Closing the player while the video is on keeps it playing in the mini player (leave full screen only).
   useEffect(() => {
-    if (!open && playerStore.get().mode === 'video') {
-      void exitFullscreen();
-      exitVideo();
-    }
+    if (!open) void exitFullscreen();
   }, [open]);
 
   if (!track) return <div className="np" />;
   const bg = coverUrl(track.coverUrl, 300, track.coverThumbUrl);
   const art = coverUrl(track.coverUrl, 800, track.coverThumbUrl);
   const inVideo = mode === 'video';
+  const showVideo = inVideo && open; // when closed, the video lives in the mini player
   const setTab = (t: 'player' | 'lyrics' | 'queue') => uiStore.set({ npTab: t });
   const artwork = <div className="np-art">{art ? <img src={art} alt="" /> : <Cover url={null} seed={track.title} />}</div>;
   const video = <VideoStage title={track.title} subtitle={artistLine(track)} />;
@@ -188,7 +186,7 @@ export function NowPlaying() {
           {top}
           <div className={`np-cols ${inVideo ? 'video' : ''}`}>
             <div className="np-left">
-              {inVideo ? video : artwork}
+              {showVideo ? video : artwork}
               <TrackHeading track={track} fav={fav} circle />
               <ErrorBanner error={error} />
               <SeekBar />
@@ -216,7 +214,7 @@ export function NowPlaying() {
       <div className="np-shade" />
       <div className="np-body">
         {top}
-        {inVideo ? video : tab === 'player' && <div className="np-stage">{artwork}</div>}
+        {showVideo ? video : tab === 'player' && <div className="np-stage">{artwork}</div>}
 
         {tab === 'player' ? (
           <TrackHeading track={track} fav={fav} circle />

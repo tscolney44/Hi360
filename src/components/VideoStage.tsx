@@ -88,3 +88,19 @@ export function VideoStage({ title, subtitle }: { title: string; subtitle: strin
     </div>
   );
 }
+
+/** The same video element, shown small inside the mini player / player bar. */
+export function VideoThumb({ className }: { className?: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const aspect = usePlayer((s) => s.videoAspect);
+  useEffect(() => {
+    const h = host.current;
+    if (!h) return;
+    h.appendChild(videoEl);
+    ensureVideoPlaying();
+    return () => {
+      if (videoEl.parentNode === h) h.removeChild(videoEl);
+    };
+  }, []);
+  return <div ref={host} className={`video-thumb ${className ?? ''}`} style={{ '--ar': aspect } as CSSProperties} />;
+}

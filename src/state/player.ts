@@ -5,6 +5,7 @@ import { artistLine } from '../data/catalog';
 import { coverUrl } from '../lib/covers';
 import { createStore, useStore } from '../lib/store';
 import { loadLyrics, prefetchLyrics } from '../lyrics/cache';
+import { isDesktop } from '../lib/fullscreen';
 import type { Quality, QualityPref, Track } from '../types';
 import { catalogStore } from './catalog';
 import { addHistory, addListened, bumpPlay } from './library';
@@ -238,7 +239,7 @@ function onEngineError(message: string) {
 
 // ---------------------------------------------------------------- actions
 
-export function playList(ids: string[], start = 0, opts: { shuffle?: boolean; label?: string } = {}) {
+export function playList(ids: string[], start = 0, opts: { shuffle?: boolean; label?: string; video?: boolean } = {}) {
   const idx = getIndex();
   if (!idx) return;
   const startId = ids[start];
@@ -262,9 +263,13 @@ export function playList(ids: string[], start = 0, opts: { shuffle?: boolean; la
     currentId: queue[at],
     shuffle: wantShuffle,
     context: opts.label ?? null,
-    mode: wasVideo && track?.videoUrl ? 'video' : 'audio',
+    mode: (wasVideo || opts.video) && track?.videoUrl ? 'video' : 'audio',
   });
   if (P.get().mode === 'video') {
+    if (!wasVideo) {
+      engine.pause();
+      flushListened();
+    }
     startVideo(track!, 0, true);
   } else {
     if (wasVideo) stopVideo();
@@ -617,7 +622,7 @@ export function enterVideo() {
 export function exitVideo() {
   if (P.get().mode !== 'video') return;
   const time = videoEl.currentTime || P.get().time;
-  const wasPlaying = !videoEl.paused && !videoEl.ended;
+  const wasPlaying = videoWanted || (!videoEl.paused && !videoEl.ended);
   stopVideo();
   flushListened();
   P.set({ mode: 'audio', time, playing: false, buffering: wasPlaying });
@@ -629,6 +634,22 @@ export function exitVideo() {
     loadCurrent(wasPlaying, time, [], true);
   }
 }
+
+// Phones stop video in the background. Hand over to the audio (same position) when the page is
+// hidden and come back to the video when it is visible again, so the music never stops.
+let autoAudio = false;
+document.addEventListener('visibilitychange', () => {
+  if (isDesktop()) return;
+  if (document.hidden) {
+    if (P.get().mode === 'video' && videoWanted) {
+      autoAudio = true;
+      exitVideo();
+    }
+  } else if (autoAudio) {
+    autoAudio = false;
+    if (P.get().mode === 'audio') enterVideo();
+  }
+});
 
 /** The 3-dot menu action: song <-> video. */
 export function convertCurrent() {

@@ -1,10 +1,13 @@
 import { artistLine } from '../data/catalog';
 import { useRoute } from '../lib/router';
+import { useWide } from '../lib/layout';
+import { useStore } from '../lib/store';
 import { currentTrack, next, toggle, usePlayer } from '../state/player';
-import { openNowPlaying } from '../state/ui';
+import { openNowPlaying, uiStore } from '../state/ui';
 import { useIndex } from '../state/catalog';
 import { Cover } from './Cover';
 import { Icon, type IconName } from './Icon';
+import { VideoThumb } from './VideoStage';
 
 export const TABS: { path: string; label: string; icon: IconName }[] = [
   { path: '/', label: 'Home', icon: 'home' },
@@ -20,12 +23,19 @@ function MiniPlayer() {
   const buffering = usePlayer((s) => s.buffering);
   const time = usePlayer((s) => s.time);
   const duration = usePlayer((s) => s.duration);
+  const mode = usePlayer((s) => s.mode);
+  const npOpen = useStore(uiStore, (s) => s.npOpen);
+  const wide = useWide();
   const track = id ? currentTrack() : null;
   if (!track) return null;
   const pct = duration > 0 ? Math.min(100, (time / duration) * 100) : 0;
   return (
     <div className="mini" onClick={() => openNowPlaying()} role="button" tabIndex={0} aria-label="Open player">
-      <Cover url={track.coverUrl} thumb={track.coverThumbUrl} size={120} seed={track.album ?? track.title} className="mini-cover" />
+      {mode === 'video' && !npOpen && !wide ? (
+        <VideoThumb className="mini-video" />
+      ) : (
+        <Cover url={track.coverUrl} thumb={track.coverThumbUrl} size={120} seed={track.album ?? track.title} className="mini-cover" />
+      )}
       <div className="mini-text">
         <div className="mini-title">{track.title}</div>
         <div className="mini-sub">{artistLine(track)}</div>

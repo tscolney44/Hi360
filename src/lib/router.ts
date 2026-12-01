@@ -35,5 +35,6 @@ export function segments(path: string): string[] {
 }
 export const albumPath = (key: string) => `/album/${enc(key)}`;
 export const artistPath = (key: string) => `/artist/${enc(key)}`;
+export const artistSectionPath = (key: string, section: string) => `/artist/${enc(key)}/${section}`;
 export const genrePath = (key: string) => `/genre/${enc(key)}`;
 export const playlistPath = (id: string) => `/playlist/${enc(id)}`;

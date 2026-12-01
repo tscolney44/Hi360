@@ -61,6 +61,15 @@ Key ideas:
   player bar at the bottom, two-column Now Playing (artwork left, lyrics / queue right), keyboard
   shortcuts (listed in Settings), right-click on a song for its menu, hover play buttons and
   carousel arrows. Narrower screens keep the phone layout with the bottom dock.
+- **Video keeps playing in the mini player.** Closing Now Playing no longer switches to audio: the
+  same video shows as a small thumbnail in the mini player (phones) or player bar (desktop) and keeps
+  its position. On phones, when the page goes to the background the app hands over to the audio at the
+  same position (browsers stop video there) and returns to the video when you come back.
+- **Artist page.** Full-bleed artist photo with a page colour taken from it, name, shuffle / play /
+  add-to-queue, latest release card, Top songs (swipe columns of four), Albums, Singles & EPs,
+  Videos (tap to watch), Featured on, "Fans might also like" (artists that share genres) and About
+  with the artist's bio and counts. "Show all" opens a grid for each section. The artist photo and
+  bio come from the Artists tab of the sheet; without a photo the newest cover is used.
 - **PWA.** `public/manifest.webmanifest` + `public/sw.js` make the site installable and keep the
   app shell available offline (audio, covers and the catalog API always use the network).
   Settings shows an Install button when the browser offers it. `vercel.json` stops the service
